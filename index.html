@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deckard Photo Analyzer – v2</title>
+  <style>
+    :root{
+      --bg:#0a0f14; --panel:#0e151c; --accent:#00f6ff; --accent-dim:#008b92;
+      --text:#d7faff; --muted:#7fbec4; --warn:#ffd166; --danger:#ff6b6b;
+      --grid:rgba(0, 246, 255, 0.12);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background: radial-gradient(1200px 600px at 10% -10%, #12202c 0%, var(--bg) 40%),
+      linear-gradient(180deg, rgba(0,0,0,.2), rgba(0,0,0,.6));
+      color:var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      letter-spacing:.25px;
+    }
+    .app{ display:grid; grid-template-columns: 1.2fr .8fr; grid-template-rows:auto 1fr auto; gap:12px; height:100%; padding:14px 14px 10px; }
+    header{ grid-column:1/3; background:linear-gradient(180deg, #0d1821, #0a0f14); border:1px solid #173645; border-radius:14px; padding:10px 14px; display:flex; align-items:center; justify-content:space-between; box-shadow: 0 4px 20px rgba(0,0,0,.25), inset 0 0 0 1px rgba(0, 246, 255, 0.08); }
+    header .title{display:flex; gap:12px; align-items:center}
+    .led{width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent)}
+    .badge{padding:4px 8px; border:1px solid var(--accent-dim); color:var(--accent); border-radius:999px; font-size:12px}
+    .panel{ background:linear-gradient(180deg, #0e151c, #0b1218); border:1px solid #173645; border-radius:14px; box-shadow: inset 0 0 0 1px rgba(0, 246, 255, 0.06), 0 8px 30px rgba(0,0,0,.35); }
+    #screen{ position:relative; height:100%; overflow:hidden; border-radius:14px; }
+    #canvas, #overlay { position:absolute; inset:0; width:100%; height:100%; }
+    #canvas { filter: contrast(1.02) saturate(1.02); }
+    .crt:before{ content:""; position:absolute; inset:0; pointer-events:none; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.15)), repeating-linear-gradient(0deg, rgba(0,0,0,.15) 0px, rgba(0,0,0,.15) 1px, rgba(255,255,255,.03) 2px, rgba(255,255,255,.03) 3px); mix-blend-mode:overlay; }
+    .grid:after{ content:""; position:absolute; inset:0; pointer-events:none; background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 40px 40px; }
+
+    #sidebar{ display:flex; flex-direction:column; height:100%; }
+    .section{ padding:12px 12px 10px; border-bottom:1px dashed rgba(0, 246, 255, .15); }
+    .section:last-child{ border-bottom:none }
+    .row{ display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+    input[type=file]{ display:none }
+    .button, .mic{ background:#0b1117; color:var(--text); border:1px solid #204a57; border-radius:11px; padding:8px 12px; cursor:pointer; box-shadow: 0 2px 0 rgba(0,0,0,.5), inset 0 0 0 1px rgba(0, 246, 255, 0.05); }
+    .button:active, .mic:active{ transform: translateY(1px) }
+    .button[disabled]{ opacity:.5; cursor:not-allowed }
+    .mic{ display:inline-flex; align-items:center; gap:8px; font-weight:600 }
+    .indicator{width:8px; height:8px; border-radius:50%; background:#3a575e}
+    .indicator.live{ background:#ff4455; box-shadow:0 0 10px #ff4455 }
+
+    .kv{ display:grid; grid-template-columns: 110px 1fr; gap:8px; font-size:12px; color:var(--muted) }
+    .kv span:last-child{ color:var(--text) }
+
+    #log{ height:220px; overflow:auto; background:#0a0f14; border:1px solid #173645; border-radius:10px; padding:8px; font-size:12px; }
+    .logline{ opacity:.95; }
+    .logline .t{ color:var(--muted) }
+    .logline .cmd{ color:var(--accent) }
+    .footer{ grid-column:1/3; display:flex; justify-content:space-between; align-items:center; gap:10px }
+
+    .chip{ display:inline-flex; gap:6px; align-items:center; font-size:12px; padding:4px 8px; border-radius:999px; border:1px solid #204a57; color:var(--muted) }
+    .key{ padding:2px 6px; border:1px solid #173645; border-radius:6px; background:#0a0f14; color:var(--text) }
+
+    .hint{ font-size:12px; color:var(--muted) }
+    .tip{ position:relative; }
+    .tip:hover:after{ content:attr(data-tip); position:absolute; left:0; bottom:calc(100% + 6px); white-space:pre; background:#071017; color:#baf4ff; border:1px solid #204a57; padding:8px 10px; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); z-index:10; font-size:12px }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="panel">
+      <div class="title">
+        <div class="led"></div>
+        <div>
+          <div style="font-weight:800; letter-spacing:1px">BLADE RUNNER // PHOTO ANALYZER</div>
+          <div class="hint">Voice-controlled stepped zoom · pan · rotate · analyze · hard copy</div>
+        </div>
+        <span class="badge">MODEL: DECKARD‑V2</span>
+      </div>
+      <div class="row">
+        <label class="button tip" data-tip="Upload a photo to begin"> <input id="file" type="file" accept="image/*" />UPLOAD PHOTO</label>
+        <button class="button" id="resetBtn">RESET VIEW</button>
+        <button class="button" id="snapshotBtn">HARD COPY</button>
+        <button class="button" id="analyzeBtn">ANALYZE OBJECTS</button>
+        <button class="button" id="crtBtn">TOGGLE CRT</button>
+        <button class="mic" id="micBtn"><span class="indicator" id="micDot"></span> VOICE (TOGGLE)</button>
+      </div>
+    </header>
+
+    <section id="screen" class="panel crt grid">
+      <canvas id="canvas"></canvas>
+      <canvas id="overlay"></canvas>
+    </section>
+
+    <aside id="sidebar" class="panel">
+      <div class="section">
+        <div style="font-weight:700; margin-bottom:6px">Session</div>
+        <div class="kv">
+          <span>Mic:</span><span id="micState">idle</span>
+          <span>Command:</span><span id="lastCmd">—</span>
+          <span>Zoom:</span><span id="zoomVal">1.00×</span>
+          <span>Rotation:</span><span id="rotVal">0°</span>
+          <span>Offset:</span><span id="offVal">0, 0</span>
+        </div>
+      </div>
+      <div class="section">
+        <div style="font-weight:700; margin-bottom:6px">Voice Commands</div>
+        <div class="hint" style="line-height:1.5">
+          Core: "enhance 224 to 176", "enhance", "stop", "go right/left/up/down", "move in" (zoom in), "pull out" (zoom out), "center", "center in", "hard copy", "analyze objects", "highlight [label]".
+        </div>
+      </div>
+      <div class="section">
+        <div style="font-weight:700; margin-bottom:6px">Command Log</div>
+        <div id="log"></div>
+      </div>
+    </aside>
+
+    <div class="footer">
+      <div class="chip">Keyboard: <span class="key">←</span> <span class="key">→</span> <span class="key">↑</span> <span class="key">↓</span> pan · <span class="key">+</span>/<span class="key">-</span> zoom · <span class="key">R</span> rotate · <span class="key">E</span> enhance</div>
+      <div class="hint">Inspired by Deckard's Esper Machine · Demo prototype</div>
+    </div>
+  </div>
+
+  <!-- TensorFlow.js + COCO-SSD (for on-device object detection) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.13.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+  <script>
+    const file = document.getElementById('file');
+    const canvas = document.getElementById('canvas');
+    const overlay = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const octx = overlay.getContext('2d');
+    const screen = document.getElementById('screen');
+
+    const micBtn = document.getElementById('micBtn');
+    const micDot = document.getElementById('micDot');
+    const micState = document.getElementById('micState');
+    const lastCmd = document.getElementById('lastCmd');
+    const zoomVal = document.getElementById('zoomVal');
+    const rotVal = document.getElementById('rotVal');
+    const offVal = document.getElementById('offVal');
+
+    const resetBtn = document.getElementById('resetBtn');
+    const snapshotBtn = document.getElementById('snapshotBtn');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const crtBtn = document.getElementById('crtBtn');
+    const logEl = document.getElementById('log');
+
+    let img = new Image();
+    let model = null; // coco-ssd model
+
+    // Tunable speeds (movie-like)
+    const SPEED = {
+      // ~1 step per second for stepped zooms ("enhance")
+      STUTTER_MS: 1000,
+      // continuous motions ("go right / move in")
+      MOTION_INTERVAL_MS: 1000, // tick every second
+      PAN_PX_PER_TICK: 20,      // pixels moved each tick
+      ZOOM_STEP_PER_TICK: 0.10, // zoom delta each tick
+      // "enhance A to B" hero move timing (8 steps ≈ 8s)
+      ENHANCE_STEPS: 8,
+      ENHANCE_TOTAL_MS: 8000
+    };
+
+    // AUDIO FX (stutter beeps + aperture clack)
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function beep(freq=900, dur=90){ const o=audioCtx.createOscillator(), g=audioCtx.createGain(); o.type='square'; o.frequency.value=freq; g.gain.value=0.04; o.connect(g); g.connect(audioCtx.destination); o.start(); setTimeout(()=>o.stop(), dur); }
+    function clack(){ const g=audioCtx.createGain(); g.gain.value=0.06; g.connect(audioCtx.destination); const b=audioCtx.createBuffer(1,audioCtx.sampleRate*0.05,audioCtx.sampleRate); const d=b.getChannelData(0); for(let i=0;i<d.length;i++){ d[i]=(Math.random()*2-1)*Math.exp(-i/400);} const s=audioCtx.createBufferSource(); s.buffer=b; s.connect(g); s.start(); setTimeout(()=>g.disconnect(),80); }
+
+    const state = { scale:1, rotation:0, offsetX:0, offsetY:0, brightness:0, contrast:0, showGrid:true, showCRT:true, detections:[], ns:0, ew:0, zm:100, motion:null, animating:false };
+    let currentTarget = null; // {x,y,w,h,blink}
+
+    function fitCanvases(){ const rect=screen.getBoundingClientRect(); [canvas,overlay].forEach(cv=>{ cv.width=rect.width*devicePixelRatio; cv.height=rect.height*devicePixelRatio; cv.style.width=rect.width+'px'; cv.style.height=rect.height+'px'; }); redraw(); }
+    new ResizeObserver(fitCanvases).observe(screen);
+
+    function log(msg){ const t=new Date().toLocaleTimeString(); const line=document.createElement('div'); line.className='logline'; line.innerHTML=`<span class="t">[${t}]</span> <span class="cmd">${msg}</span>`; logEl.prepend(line); }
+
+    function updateHUD(){ zoomVal.textContent=state.scale.toFixed(2)+"×"; rotVal.textContent=Math.round(state.rotation)+"°"; offVal.textContent=`${Math.round(state.offsetX)}, ${Math.round(state.offsetY)}`; }
+    function setFilters(){ const b=1+state.brightness/100; const c=1+state.contrast/100; canvas.style.filter=`brightness(${b}) contrast(${c})`; }
+
+    function redraw(){ const dpr=devicePixelRatio; ctx.save(); ctx.clearRect(0,0,canvas.width,canvas.height); if(!img||!img.complete){ ctx.restore(); drawOverlay(); return; } const cw=canvas.width, ch=canvas.height; ctx.translate(cw/2,ch/2); ctx.rotate(state.rotation*Math.PI/180); ctx.scale(state.scale,state.scale); ctx.translate(state.offsetX*dpr,state.offsetY*dpr); const iw=img.naturalWidth, ih=img.naturalHeight; const scale=Math.max(cw/iw, ch/ih); const drawW=iw*scale, drawH=ih*scale; ctx.drawImage(img,-drawW/2,-drawH/2,drawW,drawH); ctx.restore(); drawOverlay(); }
+
+    function drawOverlay(){ const dpr=devicePixelRatio; octx.clearRect(0,0,overlay.width,overlay.height); const cw=overlay.width, ch=overlay.height; // axis labels
+      octx.save(); octx.fillStyle='rgba(186,244,255,0.8)'; octx.font=`${10*dpr}px ui-monospace`; const grid=40*dpr; for(let x=0,i=0;x<cw;x+=grid,i++){ octx.fillText(String(i).padStart(3,'0'), x+4*dpr, 12*dpr);} for(let y=0,j=0;y<ch;y+=grid,j++){ octx.fillText(String(j).padStart(3,'0'), 4*dpr, y+12*dpr);} octx.restore();
+      if(state.detections.length){ drawDetections(); }
+      if(currentTarget){ const {x,y,w,h,blink}=currentTarget; octx.save(); octx.strokeStyle=blink?'#ffd166':'#00f6ff'; octx.lineWidth=2*dpr; octx.strokeRect(x,y,w,h); octx.beginPath(); octx.moveTo(x+w/2-12*dpr,y+h/2); octx.lineTo(x+w/2+12*dpr,y+h/2); octx.moveTo(x+w/2,y+h/2-12*dpr); octx.lineTo(x+w/2,y+h/2+12*dpr); octx.stroke(); octx.restore(); }
+      // telemetry bar
+      const barH=28*dpr; octx.save(); octx.fillStyle='rgba(7,16,23,0.85)'; octx.fillRect(0,ch-barH,cw,barH); octx.strokeStyle='rgba(0,246,255,0.35)'; octx.strokeRect(0.5*dpr,ch-barH+0.5*dpr,cw-1*dpr,barH-1*dpr); octx.fillStyle='#baf4ff'; octx.font=`${12*dpr}px ui-monospace`; const Z=String(Math.round(state.scale*100)).padStart(4,'0'); const NS=String(Math.round(state.ns)).padStart(4,'0'); const EW=String(Math.round(state.ew)).padStart(4,'0'); octx.fillText(`ZM ${Z}   NS ${NS}   EW ${EW}`,10*dpr,ch-9*dpr); octx.restore(); }
+
+    function drawDetections(){ const dpr=devicePixelRatio; const cw=overlay.width, ch=overlay.height; const m=new DOMMatrix(); m.translateSelf(cw/2,ch/2); m.rotateSelf(state.rotation); m.scaleSelf(state.scale,state.scale); m.translateSelf(state.offsetX*dpr,state.offsetY*dpr); const iw=img.naturalWidth, ih=img.naturalHeight; const scale=Math.max(cw/iw,ch/ih); const x0=-(iw*scale)/2, y0=-(ih*scale)/2; octx.save(); octx.lineWidth=2*dpr; octx.font=`${12*dpr}px ui-monospace`; octx.strokeStyle='#00f6ff'; octx.fillStyle='rgba(0,246,255,0.15)'; for(const d of state.detections){ const [bx,by,bw,bh]=d.bbox; const p1=new DOMPoint(x0+bx*scale,y0+by*scale).matrixTransform(m); const p2=new DOMPoint(x0+(bx+bw)*scale,y0+(by+bh)*scale).matrixTransform(m); const x=p1.x,y=p1.y,w=p2.x-p1.x,h=p2.y-p1.y; octx.beginPath(); octx.rect(x,y,w,h); octx.fill(); octx.stroke(); octx.fillStyle='#baf4ff'; const label=`${d.class} ${(d.score*100).toFixed(0)}%`; octx.fillText(label,x+6*dpr,y+16*dpr); octx.fillStyle='rgba(0,246,255,0.15)'; } octx.restore(); }
+
+    function updateCoords(){ const dpr=devicePixelRatio; const cw=overlay.width, ch=overlay.height; const grid=40*dpr; const cx=cw/2 + state.offsetX*dpr; const cy=ch/2 + state.offsetY*dpr; state.ew=Math.max(0,Math.min(999,Math.floor(cx/grid))); state.ns=Math.max(0,Math.min(999,Math.floor(cy/grid))); state.zm=state.scale*100; }
+
+    // cinematic steppers
+    function animateZoomToGrid(ns, ew, steps=SPEED.ENHANCE_STEPS, totalMs=SPEED.ENHANCE_TOTAL_MS){ const dpr=devicePixelRatio; const cw=overlay.width, ch=overlay.height; const grid=40*dpr; const tx=ew*grid, ty=ns*grid, rectW=grid, rectH=grid; const per=Math.max(60,Math.floor(totalMs/steps)); let i=0; const q=6; state.animating=true; const startScale=state.scale; const targetScale=Math.min(20,state.scale*2.5); const centerX=cw/2, centerY=ch/2; const targetCX=tx+rectW/2, targetCY=ty+rectH/2; const iv=setInterval(()=>{ i++; const t=i/steps; const ease=t*t*(3-2*t); const curCx=centerX + (targetCX-centerX)*ease; const curCy=centerY + (targetCY-centerY)*ease; state.offsetX=(curCx-centerX)/dpr; state.offsetY=(curCy-centerY)/dpr; const stepScale=startScale + (targetScale-startScale)*ease; state.scale=Math.round(stepScale*q)/q; state.zm=state.scale*100; currentTarget={x:tx,y:ty,w:rectW,h:rectH,blink:(i>=steps-1)}; redraw(); beep(700+i*30,60); clack(); if(i>=steps){ clearInterval(iv); setTimeout(()=>{currentTarget=null; redraw();},600); state.animating=false; updateCoords(); } }, per); }
+    function steppedZoom(direction='+', perStep=SPEED.ZOOM_STEP_PER_TICK, steps=12, per=SPEED.STUTTER_MS){ state.animating=true; let i=0; const iv=setInterval(()=>{ zoom(direction==='+'? perStep : -perStep); beep(820,70); clack(); if(++i>=steps){ clearInterval(iv); state.animating=false; } }, per); }
+    function startMotion(kind, speed=SPEED.PAN_PX_PER_TICK){ stopMotion(); state.motion=setInterval(()=>{ if(kind==='right') pan(speed,0); if(kind==='left') pan(-speed,0); if(kind==='up') pan(0,-speed); if(kind==='down') pan(0,speed); if(kind==='zin') zoom(SPEED.ZOOM_STEP_PER_TICK); if(kind==='zout') zoom(-SPEED.ZOOM_STEP_PER_TICK); }, SPEED.MOTION_INTERVAL_MS); }
+    function stopMotion(){ if(state.motion){ clearInterval(state.motion); state.motion=null; } }
+
+    // core transforms
+    function zoom(delta){ state.scale=Math.max(0.1,Math.min(20,state.scale+delta)); state.zm=state.scale*100; updateHUD(); redraw(); }
+    function setZoom(abs){ state.scale=Math.max(0.1,Math.min(20,abs)); state.zm=state.scale*100; updateHUD(); redraw(); }
+    function pan(dx,dy){ state.offsetX+=dx; state.offsetY+=dy; updateHUD(); updateCoords(); redraw(); }
+    function rotate(delta){ state.rotation=(state.rotation+delta)%360; updateHUD(); redraw(); }
+
+    // File upload
+    file.addEventListener('change', (e)=>{ const f=e.target.files?.[0]; if(!f) return; const url=URL.createObjectURL(f); img=new Image(); img.onload=()=>{ fitCanvases(); updateHUD(); updateCoords(); log(`Loaded image: ${f.name} (${img.naturalWidth}×${img.naturalHeight})`); }; img.src=url; });
+
+    // Buttons
+    resetBtn.onclick=()=>{ Object.assign(state,{scale:1,rotation:0,offsetX:0,offsetY:0,brightness:0,contrast:0}); setFilters(); updateHUD(); updateCoords(); redraw(); log('View reset'); };
+    snapshotBtn.onclick=()=>{ const a=document.createElement('a'); a.href=canvas.toDataURL('image/png'); a.download=`hardcopy-${Date.now()}.png`; a.click(); log('Hard copy printed'); };
+    crtBtn.onclick=()=>{ state.showCRT=!state.showCRT; screen.classList.toggle('crt'); log('CRT overlay '+(state.showCRT?'ON':'OFF')); };
+
+    analyzeBtn.onclick=runDetection;
+    async function ensureModel(){ if(model) return model; log('Loading object detection model…'); model=await cocoSsd.load({ base:'lite_mobilenet_v2' }); log('Model loaded'); return model; }
+    async function runDetection(){ if(!img||!img.complete){ log('Load an image first'); return; } const m=await ensureModel(); const tmp=document.createElement('canvas'); tmp.width=img.naturalWidth; tmp.height=img.naturalHeight; const tctx=tmp.getContext('2d'); tctx.drawImage(img,0,0); const preds=await m.detect(tmp); state.detections=preds.filter(p=>p.score>0.45); log(`Detections: ${state.detections.length}`); redraw(); speak(`${state.detections.length} objects detected`); }
+
+    // Voice (continuous, auto-restart)
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition; let rec=null, listening=false, manualStop=false;
+    function startVoice(){ if(!SR){ alert('Speech Recognition not supported in this browser. Try Chrome.'); return; } if(rec) rec.abort(); rec=new SR(); rec.lang='en-US'; rec.interimResults=false; rec.continuous=true; rec.onresult=(ev)=>{ const text=Array.from(ev.results).map(r=>r[0].transcript).join(' ').trim().toLowerCase(); lastCmd.textContent=text; log('Heard: '+text); handleCommand(text); }; rec.onerror=()=>{ if(listening && !manualStop){ try{ rec.start(); }catch(_){} } }; rec.onend=()=>{ micDot.classList.remove('live'); micState.textContent='idle'; if(listening && !manualStop){ try{ rec.start(); micDot.classList.add('live'); micState.textContent='listening…'; }catch(_){} } }; try{ rec.start(); listening=true; manualStop=false; micDot.classList.add('live'); micState.textContent='listening…'; }catch(e){ log('Mic start error'); } }
+    function stopVoice(){ if(rec){ manualStop=true; try{ rec.stop(); }catch(_){} } listening=false; micDot.classList.remove('live'); micState.textContent='idle'; }
+    micBtn.onclick=()=>{ if(listening){ stopVoice(); } else { startVoice(); } };
+
+    function speak(text){ if(!('speechSynthesis' in window)) return; const u=new SpeechSynthesisUtterance(text); u.rate=1; window.speechSynthesis.speak(u); }
+
+    function handleCommand(cmd){
+      // film-like commands first
+      if(cmd.startsWith('enhance ') && cmd.includes(' to ')){ const parts=cmd.replace('enhance','').trim().split(' to '); const a=parseFloat(parts[0]); const b=parseFloat(parts[1]); if(!Number.isNaN(a)&&!Number.isNaN(b)){ state.ns=a; state.ew=b; animateZoomToGrid(a,b); return; } }
+      if(cmd==='enhance' || cmd.startsWith('enhance')){ steppedZoom('+',0.15,16,240); return; }
+      if(cmd.includes('stop')){ stopMotion(); state.animating=false; return; }
+      if(cmd.includes('go right')||cmd.includes('pan right')||cmd.includes('track right')){ startMotion('right'); return; }
+      if(cmd.includes('go left')||cmd.includes('pan left')||cmd.includes('track left')){ startMotion('left'); return; }
+      if(cmd.includes('go up')||cmd.includes('pan up')||cmd.includes('track up')){ startMotion('up'); return; }
+      if(cmd.includes('go down')||cmd.includes('pan down')||cmd.includes('track down')){ startMotion('down'); return; }
+      if(cmd.includes('move in')||cmd.includes('pull in')||cmd.includes('zoom in')){ startMotion('zin'); return; }
+      if(cmd.includes('pull out')||cmd.includes('move out')||cmd.includes('zoom out')){ startMotion('zout'); return; }
+      if(cmd==='center'){ state.offsetX=0; state.offsetY=0; updateCoords(); redraw(); return; }
+      if(cmd.includes('center in')){ setZoom(state.scale*1.5); return; }
+      if(cmd.includes('track ') && cmd.includes(' right')){ const v=parseFloat(cmd.split('track ')[1]); if(!Number.isNaN(v)){ pan(v,0); return; } }
+
+      // existing numeric/utility commands
+      if(cmd.includes('snapshot')||cmd.includes('hard copy')){ snapshotBtn.click(); speak('hard copy printed'); return; }
+      if(cmd.includes('analy')){ runDetection(); return; }
+      if(cmd.startsWith('highlight')){ const label=cmd.replace('highlight','').trim(); if(!state.detections.length){ speak('no detections yet'); return; } const found=state.detections.find(d=>label && d.class.includes(label)); if(found){ state.detections=[found]; redraw(); speak(`highlighting ${found.class}`); } else { speak('label not found'); } return; }
+      if(cmd.includes('rotate')){ const n=parseFloat(cmd.match(/(-?\d+(?:\.\d+)?)/)?.[1]||'5'); rotate(n); speak(`rotate ${n} degrees`); return; }
+      if(cmd.includes('brightness up')){ state.brightness+=5; setFilters(); speak('brightness up'); return; }
+      if(cmd.includes('brightness down')){ state.brightness-=5; setFilters(); speak('brightness down'); return; }
+      if(cmd.includes('contrast up')){ state.contrast+=5; setFilters(); speak('contrast up'); return; }
+      if(cmd.includes('contrast down')){ state.contrast-=5; setFilters(); speak('contrast down'); return; }
+      if(cmd.includes('toggle grid')){ state.showGrid=!state.showGrid; screen.classList.toggle('grid'); return; }
+      if(cmd.includes('toggle crt')){ crtBtn.click(); return; }
+      // fallback numeric pan/zoom
+      if(cmd.includes('pan left')){ const a=parseFloat(cmd.match(/(-?\d+(?:\.\d+)?)/)?.[1]||'40'); pan(-a,0); return; }
+      if(cmd.includes('pan right')){ const a=parseFloat(cmd.match(/(-?\d+(?:\.\d+)?)/)?.[1]||'40'); pan(a,0); return; }
+      if(cmd.includes('pan up')){ const a=parseFloat(cmd.match(/(-?\d+(?:\.\d+)?)/)?.[1]||'40'); pan(0,-a); return; }
+      if(cmd.includes('pan down')){ const a=parseFloat(cmd.match(/(-?\d+(?:\.\d+)?)/)?.[1]||'40'); pan(0,a); return; }
+      if(cmd.startsWith('zoom to')){ const a=parseFloat(cmd.match(/(-?\d+(?:\.\d+)?)/)?.[1]||'1'); setZoom(a); speak(`zoom ${a} x`); return; }
+      lastCmd.textContent=cmd; speak('Command not recognized');
+    }
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown',(e)=>{ if(e.key==='ArrowLeft') pan(-30,0); else if(e.key==='ArrowRight') pan(30,0); else if(e.key==='ArrowUp') pan(0,-30); else if(e.key==='ArrowDown') pan(0,30); else if(e.key==='+') zoom(.15); else if(e.key==='-') zoom(-.15); else if(e.key==='r'||e.key==='R') rotate(5); else if(e.key==='e'||e.key==='E') steppedZoom('+', SPEED.ZOOM_STEP_PER_TICK, 12, SPEED.STUTTER_MS); });
+
+    // Load default photo
+    function loadDefaultPhoto(){
+      img = new Image();
+      img.onload = () => {
+        fitCanvases();
+        updateHUD();
+        updateCoords();
+        log(`Loaded default image: dubai_construction_site.jpg (${img.naturalWidth}×${img.naturalHeight})`);
+      };
+      img.src = 'dubai_construction_site.jpg';
+    }
+
+    // Init
+    fitCanvases(); screen.classList.add('crt'); updateCoords(); state.zm=state.scale*100; redraw(); loadDefaultPhoto();
+  </script>
+</body>
+</html>
